@@ -239,13 +239,33 @@ DISPOSABLE_DOMAINS = {
 }
 
 FREE_PROVIDERS = {
-    'gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'aol.com',
-    'icloud.com', 'mail.com', 'protonmail.com', 'zoho.com', 'yandex.com',
-    'gmx.com', 'live.com', 'msn.com', 'yahoo.co.uk', 'yahoo.fr',
-    'yahoo.de', 'yahoo.co.jp', 'hotmail.co.uk', 'hotmail.fr', 'hotmail.de',
-    'outlook.fr', 'outlook.de', 'gmx.de', 'gmx.net', 'web.de',
-    'mail.ru', 'inbox.com', 'fastmail.com', 'tutanota.com', 'pm.me',
-    'proton.me',
+    # Google
+    'gmail.com', 'googlemail.com',
+    # Microsoft (Outlook/Hotmail/Live/MSN)
+    'outlook.com', 'hotmail.com', 'live.com', 'msn.com',
+    'hotmail.nl', 'hotmail.co.uk', 'hotmail.fr', 'hotmail.de', 'hotmail.it', 'hotmail.es', 'hotmail.be',
+    'outlook.nl', 'outlook.fr', 'outlook.de', 'outlook.it', 'outlook.es', 'outlook.be', 'outlook.co.uk',
+    'live.nl', 'live.co.uk', 'live.fr', 'live.de', 'live.it', 'live.be', 'live.se', 'live.no', 'live.dk',
+    'msn.nl', 'msn.com',
+    # Yahoo
+    'yahoo.com', 'yahoo.nl', 'yahoo.co.uk', 'yahoo.fr', 'yahoo.de', 'yahoo.co.jp', 'yahoo.it', 'yahoo.es',
+    'ymail.com', 'rocketmail.com',
+    # Apple
+    'icloud.com', 'me.com', 'mac.com',
+    # AOL
+    'aol.com', 'aol.nl', 'aol.co.uk',
+    # ProtonMail
+    'protonmail.com', 'proton.me', 'pm.me',
+    # Duits
+    'gmx.com', 'gmx.de', 'gmx.net', 'gmx.at', 'gmx.ch', 'gmx.nl',
+    'web.de', 't-online.de', 'freenet.de', 'arcor.de',
+    # Nederlands
+    'kpnmail.nl', 'ziggo.nl', 'xs4all.nl', 'hetnet.nl', 'home.nl', 'planet.nl', 'casema.nl', 'chello.nl',
+    'upcmail.nl', 'telfort.nl', 'tele2.nl', 'quicknet.nl', 'versatel.nl',
+    # Overig
+    'mail.com', 'email.com', 'zoho.com', 'yandex.com', 'yandex.ru',
+    'mail.ru', 'inbox.com', 'fastmail.com', 'tutanota.com', 'tuta.com',
+    'hey.com', 'disroot.org',
 }
 
 ROLE_BASED_LOCAL_PARTS = {
@@ -519,7 +539,40 @@ def validate_email(email, check_source='web', batch_id=None):
 
     # 5. Free provider
     result['is_free_provider'] = domain in FREE_PROVIDERS
+    # Provider detectie: eerst statisch, dan via MX records
     result['provider_name'] = PROVIDER_NAMES.get(domain)
+    if not result['provider_name'] and result.get('mx_records'):
+        # Detecteer provider via MX server hostname
+        mx_hosts = ' '.join([mx.get('host','') for mx in result['mx_records']]).lower()
+        MX_PROVIDER_MAP = {
+            'google': 'Google (Gmail/Workspace)',
+            'outlook.com': 'Microsoft (Outlook/365)',
+            'protection.outlook': 'Microsoft (Outlook/365)',
+            'yahoodns': 'Yahoo Mail',
+            'yahoo.com': 'Yahoo Mail',
+            'icloud.com': 'Apple iCloud',
+            'apple.com': 'Apple',
+            'protonmail': 'ProtonMail',
+            'zoho': 'Zoho Mail',
+            'yandex': 'Yandex Mail',
+            'gmx.net': 'GMX Mail',
+            'mail.ru': 'Mail.ru',
+            'ovh.net': 'OVH',
+            'transip.nl': 'TransIP',
+            'mimecast': 'Mimecast (zakelijk)',
+            'barracuda': 'Barracuda (zakelijk)',
+            'pphosted': 'Proofpoint (zakelijk)',
+            'messagelabs': 'Broadcom/Symantec (zakelijk)',
+            'sophos': 'Sophos (zakelijk)',
+            'securemx': 'Zakelijke mail gateway',
+        }
+        for pattern, name in MX_PROVIDER_MAP.items():
+            if pattern in mx_hosts:
+                result['provider_name'] = name
+                # Als MX naar bekende gratis provider wijst, markeer als free
+                if pattern in ('google', 'outlook.com', 'protection.outlook', 'yahoodns', 'yahoo.com', 'icloud.com'):
+                    result['is_free_provider'] = True
+                break
 
     # 6. Domain DNS
     domain_exists, domain_ips = check_domain(domain)
