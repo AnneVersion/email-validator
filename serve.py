@@ -328,26 +328,38 @@ def check_syntax(email):
     return True, None
 
 def check_domain(domain):
-    """Check if domain exists via DNS A record."""
+    """Check if domain exists via DNS A record. Returns (exists, list_of_ips)."""
+    ips = []
     try:
-        dns.resolver.resolve(domain, 'A')
-        return True
+        answers = dns.resolver.resolve(domain, 'A')
+        ips.extend([str(r) for r in answers])
     except Exception:
-        try:
-            dns.resolver.resolve(domain, 'AAAA')
-            return True
-        except Exception:
-            return False
+        pass
+    try:
+        answers = dns.resolver.resolve(domain, 'AAAA')
+        ips.extend([str(r) for r in answers])
+    except Exception:
+        pass
+    return len(ips) > 0, ips
 
 def check_mx(domain):
-    """Get MX records for domain."""
+    """Get MX records for domain with IP resolution."""
     try:
         answers = dns.resolver.resolve(domain, 'MX')
         records = []
         for rdata in answers:
+            host = str(rdata.exchange).rstrip('.')
+            # Resolve MX host IP
+            mx_ip = None
+            try:
+                mx_answers = dns.resolver.resolve(host, 'A')
+                mx_ip = str(mx_answers[0])
+            except Exception:
+                pass
             records.append({
                 'priority': rdata.preference,
-                'host': str(rdata.exchange).rstrip('.')
+                'host': host,
+                'ip': mx_ip
             })
         records.sort(key=lambda x: x['priority'])
         return True, records
@@ -427,25 +439,53 @@ def check_typo(domain):
     return TYPO_MAP.get(domain)
 
 def calculate_score(result):
-    """Calculate overall email score 0-100."""
-    score = 0
+    """Calculate overall email score 0-100 with breakdown."""
+    breakdown = []
+
     if result.get('syntax_valid'):
-        score += 15
+        breakdown.append({'check': 'Syntax geldig', 'points': 15, 'max': 15})
+    else:
+        breakdown.append({'check': 'Syntax ongeldig', 'points': 0, 'max': 15})
+
     if result.get('domain_exists'):
-        score += 15
+        breakdown.append({'check': 'Domein bestaat', 'points': 15, 'max': 15})
+    else:
+        breakdown.append({'check': 'Domein niet gevonden', 'points': 0, 'max': 15})
+
     if result.get('mx_valid'):
-        score += 20
-    if result.get('smtp_valid'):
-        score += 25
+        breakdown.append({'check': 'MX Records gevonden', 'points': 20, 'max': 20})
+    else:
+        breakdown.append({'check': 'Geen MX Records', 'points': 0, 'max': 20})
+
+    if result.get('smtp_valid') is True:
+        breakdown.append({'check': 'SMTP geverifieerd', 'points': 25, 'max': 25})
+    elif result.get('smtp_valid') is None:
+        breakdown.append({'check': 'SMTP niet geverifieerd (server blokkeerde)', 'points': 0, 'max': 25})
+    else:
+        breakdown.append({'check': 'SMTP verificatie mislukt', 'points': 0, 'max': 25})
+
     if result.get('is_disposable') == False:
-        score += 10
+        breakdown.append({'check': 'Geen wegwerp-adres', 'points': 10, 'max': 10})
+    else:
+        breakdown.append({'check': 'Wegwerp-adres (-10)', 'points': 0, 'max': 10})
+
     if result.get('has_spf'):
-        score += 5
+        breakdown.append({'check': 'SPF Record aanwezig', 'points': 5, 'max': 5})
+    else:
+        breakdown.append({'check': 'Geen SPF Record', 'points': 0, 'max': 5})
+
     if result.get('has_dmarc'):
-        score += 5
+        breakdown.append({'check': 'DMARC Record aanwezig', 'points': 5, 'max': 5})
+    else:
+        breakdown.append({'check': 'Geen DMARC Record', 'points': 0, 'max': 5})
+
     if result.get('has_gravatar'):
-        score += 5
-    return score
+        breakdown.append({'check': 'Gravatar gevonden', 'points': 5, 'max': 5})
+    else:
+        breakdown.append({'check': 'Geen Gravatar', 'points': 0, 'max': 5})
+
+    score = sum(b['points'] for b in breakdown)
+    return score, breakdown
 
 def validate_email(email, check_source='web', batch_id=None):
     """Run all validation checks on an email address."""
@@ -459,7 +499,9 @@ def validate_email(email, check_source='web', batch_id=None):
 
     if not syntax_ok:
         result['is_valid'] = False
-        result['score'] = calculate_score(result)
+        score, breakdown = calculate_score(result)
+        result['score'] = score
+        result['score_breakdown'] = breakdown
         return result
 
     local, domain = email.rsplit('@', 1)
@@ -480,12 +522,15 @@ def validate_email(email, check_source='web', batch_id=None):
     result['provider_name'] = PROVIDER_NAMES.get(domain)
 
     # 6. Domain DNS
-    result['domain_exists'] = check_domain(domain)
+    domain_exists, domain_ips = check_domain(domain)
+    result['domain_exists'] = domain_exists
+    result['domain_ips'] = domain_ips
 
     # 7. MX Records
     mx_valid, mx_records = check_mx(domain)
     result['mx_valid'] = mx_valid
     result['mx_records'] = mx_records
+    result['mx_records_detail'] = mx_records  # includes ip field
 
     # 8. SPF
     has_spf, spf_record = check_spf(domain)
@@ -503,15 +548,24 @@ def validate_email(email, check_source='web', batch_id=None):
     # 11. SMTP verification
     if mx_valid and mx_records:
         mx_host = mx_records[0]['host']
+        result['smtp_server'] = mx_host
         smtp_valid, smtp_response = check_smtp(email, mx_host)
         result['smtp_valid'] = smtp_valid
         result['smtp_response'] = smtp_response
+        if smtp_valid is not True and smtp_valid is not None:
+            result['smtp_error'] = smtp_response
+        elif smtp_valid is None:
+            result['smtp_error'] = smtp_response
+        else:
+            result['smtp_error'] = None
 
         # 12. Catch-all
         result['is_catch_all'] = check_catch_all(domain, mx_host)
     else:
         result['smtp_valid'] = None
         result['smtp_response'] = "Geen MX records gevonden"
+        result['smtp_server'] = None
+        result['smtp_error'] = "Geen MX records gevonden"
         result['is_catch_all'] = None
 
     # 13. Gravatar
@@ -519,7 +573,9 @@ def validate_email(email, check_source='web', batch_id=None):
     result['has_gravatar'] = has_gravatar
 
     # Calculate score and validity
-    result['score'] = calculate_score(result)
+    score, breakdown = calculate_score(result)
+    result['score'] = score
+    result['score_breakdown'] = breakdown
     result['is_valid'] = result['score'] >= 40
 
     return result
@@ -549,6 +605,7 @@ def save_result(result):
                 is_catch_all, has_spf, has_dkim, has_dmarc,
                 spf_record, dmarc_record, has_gravatar, typo_suggestion,
                 check_source, batch_id,
+                smtp_server, smtp_error, domain_ips,
                 geldig_van, is_actueel
             ) VALUES (
                 %(email)s, %(is_valid)s, %(score)s,
@@ -558,6 +615,7 @@ def save_result(result):
                 %(is_catch_all)s, %(has_spf)s, %(has_dkim)s, %(has_dmarc)s,
                 %(spf_record)s, %(dmarc_record)s, %(has_gravatar)s, %(typo_suggestion)s,
                 %(check_source)s, %(batch_id)s,
+                %(smtp_server)s, %(smtp_error)s, %(domain_ips)s,
                 CURRENT_TIMESTAMP, TRUE
             )
             RETURNING id, geldig_van, created_at
@@ -587,6 +645,9 @@ def save_result(result):
             'typo_suggestion': result.get('typo_suggestion'),
             'check_source': result.get('check_source', 'web'),
             'batch_id': result.get('batch_id'),
+            'smtp_server': result.get('smtp_server'),
+            'smtp_error': result.get('smtp_error'),
+            'domain_ips': result.get('domain_ips'),
         })
         row = cur.fetchone()
         conn.commit()
@@ -906,6 +967,101 @@ def api_export(batch_id):
         return response
     finally:
         conn.close()
+
+# ─── Bounce Test ──────────────────────────────────────────────────────────────
+
+SMTP_BOUNCE_CODES = {
+    550: 'Mailbox niet gevonden',
+    551: 'Gebruiker niet lokaal',
+    552: 'Mailbox vol',
+    553: 'Mailbox naam niet toegestaan',
+    554: 'Transactie mislukt',
+}
+
+@app.route('/api/verify-send', methods=['POST'])
+def api_verify_send():
+    data = request.get_json()
+    if not data or 'email' not in data:
+        return jsonify({'error': 'E-mailadres is vereist'}), 400
+
+    email = data['email'].strip().lower()
+    syntax_ok, _ = check_syntax(email)
+    if not syntax_ok:
+        return jsonify({'error': 'Ongeldig e-mailadres'}), 400
+
+    _, domain = email.rsplit('@', 1)
+    mx_valid, mx_records = check_mx(domain)
+    if not mx_valid or not mx_records:
+        return jsonify({
+            'success': False,
+            'error': 'Geen MX records gevonden voor dit domein',
+            'error_code': None
+        })
+
+    mx_host = mx_records[0]['host']
+    result = {
+        'email': email,
+        'smtp_server': mx_host,
+        'success': False,
+        'error': None,
+        'error_code': None,
+        'response': None,
+    }
+
+    try:
+        with smtplib.SMTP(timeout=15) as smtp:
+            smtp.connect(mx_host, 25)
+            smtp.ehlo('validator.local')
+            smtp.mail('verify@validator.local')
+            code, msg = smtp.rcpt(email)
+            response_str = f"{code} {msg.decode('utf-8', errors='replace')}"
+
+            if code == 250:
+                # Try sending the actual test email
+                try:
+                    smtp.data(
+                        b"Subject: Email Verificatie Test - Data Consultants\r\n"
+                        b"From: verify@validator.local\r\n"
+                        b"To: " + email.encode() + b"\r\n"
+                        b"Content-Type: text/plain; charset=utf-8\r\n"
+                        b"\r\n"
+                        b"Dit is een automatische test om te controleren of dit emailadres bereikbaar is.\r\n"
+                        b"U hoeft niet te reageren.\r\n"
+                    )
+                    result['success'] = True
+                    result['response'] = 'Verzonden'
+                except smtplib.SMTPDataError as e:
+                    result['error_code'] = e.smtp_code
+                    result['error'] = SMTP_BOUNCE_CODES.get(e.smtp_code, str(e.smtp_error))
+                    result['response'] = f"{e.smtp_code} {e.smtp_error}"
+            else:
+                result['error_code'] = code
+                result['error'] = SMTP_BOUNCE_CODES.get(code, response_str)
+                result['response'] = response_str
+
+    except smtplib.SMTPConnectError:
+        result['error'] = 'Kan niet verbinden met mailserver'
+    except socket.timeout:
+        result['error'] = 'Timeout bij verbinden met mailserver'
+    except Exception as e:
+        result['error'] = str(e)[:300]
+
+    # Store bounce test result in database
+    try:
+        bounce_result_str = result['response'] or result['error'] or 'Onbekend'
+        if result['success']:
+            bounce_result_str = 'Verzonden'
+        query_db("""
+            UPDATE email_checks
+            SET bounce_test_sent = TRUE,
+                bounce_test_result = %s,
+                bounce_test_at = CURRENT_TIMESTAMP
+            WHERE email = %s AND is_actueel = TRUE
+        """, (bounce_result_str, email), commit=True)
+    except Exception:
+        pass
+
+    return jsonify(result)
 
 # ─── Main ────────────────────────────────────────────────────────────────────
 

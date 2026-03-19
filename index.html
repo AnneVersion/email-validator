@@ -185,18 +185,117 @@
             gap: 10px;
         }
         .check-item {
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .check-item:hover { background: rgba(57, 255, 20, 0.05); }
+        .check-item-header {
             display: flex;
             align-items: center;
             gap: 8px;
             padding: 10px 14px;
-            background: var(--bg-secondary);
-            border-radius: 8px;
-            font-size: 0.9rem;
+        }
+        .check-item-header .expand-icon {
+            margin-left: auto;
+            font-size: 16px;
+            color: var(--text-muted);
+            transition: transform 0.3s;
+        }
+        .check-item.expanded .expand-icon { transform: rotate(180deg); }
+        .check-item-detail {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.35s ease, padding 0.35s ease;
+            padding: 0 14px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+        .check-item.expanded .check-item-detail {
+            max-height: 200px;
+            padding: 0 14px 12px 14px;
         }
         .check-item .icon-pass { color: var(--green); }
         .check-item .icon-fail { color: var(--red); }
         .check-item .icon-warn { color: var(--orange); }
         .check-item .icon-na { color: var(--text-muted); }
+
+        /* ── Score Breakdown ── */
+        .score-breakdown {
+            margin-top: 1rem;
+        }
+        .score-breakdown-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+            font-size: 0.85rem;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .score-breakdown-item:last-child { border-bottom: none; }
+        .score-breakdown-points {
+            min-width: 40px;
+            text-align: right;
+            font-weight: 600;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+        .score-breakdown-points.earned { color: var(--green); }
+        .score-breakdown-points.missed { color: var(--text-muted); }
+        .score-breakdown-bar {
+            width: 60px;
+            height: 6px;
+            background: var(--bg-input);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .score-breakdown-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.5s ease;
+        }
+        .score-breakdown-total {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-top: 10px;
+            margin-top: 4px;
+            border-top: 2px solid var(--border);
+            font-weight: 700;
+            font-size: 1rem;
+        }
+
+        /* ── Bounce Test ── */
+        .bounce-btn {
+            margin-top: 1rem;
+        }
+        .bounce-result {
+            margin-top: 0.75rem;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .bounce-result.success {
+            background: rgba(34, 197, 94, 0.1);
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            color: var(--green);
+        }
+        .bounce-result.error {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            color: var(--red);
+        }
+        .bounce-result.warning {
+            background: rgba(245, 158, 11, 0.1);
+            border: 1px solid rgba(245, 158, 11, 0.3);
+            color: var(--orange);
+        }
 
         /* ── MX Table ── */
         .mx-table {
@@ -656,8 +755,40 @@
                 <div class="card-title">
                     <span class="material-icons">checklist</span>
                     Validatie resultaten
+                    <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto; font-weight: 400;">Klik voor details</span>
                 </div>
                 <div class="check-grid" id="checkGrid"></div>
+            </div>
+
+            <!-- Score Breakdown -->
+            <div class="card" id="scoreBreakdownSection">
+                <div class="card-title">
+                    <span class="material-icons">analytics</span>
+                    Score opbouw
+                </div>
+                <div id="scoreBreakdown" class="score-breakdown"></div>
+            </div>
+
+            <!-- Bounce Test -->
+            <div class="card" id="bounceTestSection">
+                <div class="card-title">
+                    <span class="material-icons">send</span>
+                    Bounce Test
+                </div>
+                <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+                    Verstuur een korte test-email om te controleren of het adres daadwerkelijk bereikbaar is.
+                </p>
+                <div style="display: flex; align-items: center; gap: 12px;">
+                    <button class="btn btn-secondary" id="bounceTestBtn" onclick="sendBounceTest()">
+                        <span class="material-icons" style="font-size: 18px;">send</span>
+                        Verstuur Test Email
+                    </button>
+                    <span style="font-size: 0.8rem; color: var(--orange);">
+                        <span class="material-icons" style="font-size: 14px; vertical-align: middle;">warning</span>
+                        Er wordt een korte test-email verstuurd naar dit adres
+                    </span>
+                </div>
+                <div id="bounceTestResult"></div>
             </div>
 
             <!-- MX Records -->
@@ -667,7 +798,7 @@
                     MX Records
                 </div>
                 <table class="mx-table">
-                    <thead><tr><th>Prioriteit</th><th>Host</th></tr></thead>
+                    <thead><tr><th>Prioriteit</th><th>Host</th><th>IP</th></tr></thead>
                     <tbody id="mxTableBody"></tbody>
                 </table>
             </div>
@@ -997,23 +1128,42 @@ function displaySingleResult(data) {
         document.getElementById('typoSection').classList.add('hidden');
     }
 
-    // Check grid
+    // Check grid with expandable details
+    const mxList = (data.mx_records || []).map(mx => `${mx.host} (prio ${mx.priority})`).join(', ') || 'geen';
+    const domainIpStr = (data.domain_ips || []).join(', ') || 'geen';
+    const smtpServerStr = data.smtp_server || 'geen';
+    const smtpResponseStr = data.smtp_response || 'geen';
+    const spfRecordStr = data.spf_record || 'niet gevonden';
+    const dmarcRecordStr = data.dmarc_record || 'niet gevonden';
+
     const checks = [
-        { label: 'Syntax', value: data.syntax_valid, detail: data.syntax_error },
-        { label: 'Domein bestaat', value: data.domain_exists },
-        { label: 'MX Records', value: data.mx_valid },
-        { label: 'SMTP Verificatie', value: data.smtp_valid },
-        { label: 'Niet wegwerp', value: data.is_disposable === false, warn: data.is_disposable },
-        { label: 'Niet role-based', value: data.is_role_based === false, warn: data.is_role_based },
-        { label: 'Gratis provider', value: null, info: data.is_free_provider ? 'Ja' : 'Nee' },
-        { label: 'Catch-all', value: null, info: data.is_catch_all === true ? 'Ja' : data.is_catch_all === false ? 'Nee' : 'Onbekend' },
-        { label: 'SPF Record', value: data.has_spf },
-        { label: 'DKIM', value: data.has_dkim, na: data.has_dkim === null },
-        { label: 'DMARC Record', value: data.has_dmarc },
-        { label: 'Gravatar', value: data.has_gravatar },
+        { label: 'Syntax', value: data.syntax_valid, detail: data.syntax_error,
+          desc: `Controleert of het emailadres voldoet aan RFC 5321 formaat (user@domain.tld).${data.syntax_error ? ' Fout: ' + data.syntax_error : ' Geen fouten gevonden.'}` },
+        { label: 'Domein bestaat', value: data.domain_exists,
+          desc: `DNS A/AAAA lookup op het domein. Resultaat: ${domainIpStr}.` },
+        { label: 'MX Records', value: data.mx_valid,
+          desc: `Mail Exchange records bepalen welke servers email ontvangen. Gevonden: ${mxList}.` },
+        { label: 'SMTP Verificatie', value: data.smtp_valid,
+          desc: `Verbinding met mailserver om te controleren of het emailadres bestaat. Server: ${smtpServerStr}. Respons: ${smtpResponseStr}. Let op: veel grote providers (Gmail, Outlook) blokkeren SMTP verificatie.` },
+        { label: 'Niet wegwerp', value: data.is_disposable === false, warn: data.is_disposable,
+          desc: `Controleert of het domein op een lijst van ~3000 bekende wegwerp-email providers staat (guerrillamail, tempmail, etc.).` },
+        { label: 'Niet role-based', value: data.is_role_based === false, warn: data.is_role_based,
+          desc: `Role-based adressen (info@, admin@, support@) zijn generieke adressen die vaak niet aan een persoon gekoppeld zijn.` },
+        { label: 'Gratis provider', value: null, info: data.is_free_provider ? 'Ja' : 'Nee',
+          desc: `Gratis email providers zoals Gmail, Yahoo, Outlook. Niet per se slecht, maar zakelijke domeinen zijn betrouwbaarder.` },
+        { label: 'Catch-all', value: null, info: data.is_catch_all === true ? 'Ja' : data.is_catch_all === false ? 'Nee' : 'Onbekend',
+          desc: `Een catch-all domein accepteert ALLE emailadressen, ook als ze niet bestaan. SMTP verificatie is dan onbetrouwbaar.` },
+        { label: 'SPF Record', value: data.has_spf,
+          desc: `Sender Policy Framework bepaalt welke servers namens het domein mogen mailen. Record: ${spfRecordStr}.` },
+        { label: 'DKIM', value: data.has_dkim, na: data.has_dkim === null,
+          desc: `DomainKeys Identified Mail \u2014 digitale handtekening op emails. Kan alleen gecontroleerd worden door daadwerkelijk een email te ontvangen.` },
+        { label: 'DMARC Record', value: data.has_dmarc,
+          desc: `Domain-based Message Authentication \u2014 beleid voor wat te doen bij mislukte SPF/DKIM. Record: ${dmarcRecordStr}.` },
+        { label: 'Gravatar', value: data.has_gravatar,
+          desc: `Controleert of er een Gravatar profielafbeelding is gekoppeld aan dit emailadres (bewijs van echt gebruik).` },
     ];
 
-    document.getElementById('checkGrid').innerHTML = checks.map(c => {
+    document.getElementById('checkGrid').innerHTML = checks.map((c, idx) => {
         let iconClass, icon;
         if (c.na) { iconClass = 'icon-na'; icon = 'remove_circle_outline'; }
         else if (c.warn) { iconClass = 'icon-fail'; icon = 'cancel'; }
@@ -1023,18 +1173,48 @@ function displaySingleResult(data) {
         else { iconClass = 'icon-na'; icon = 'help_outline'; }
 
         const extra = c.detail ? ` - ${c.detail}` : c.info !== undefined ? ` (${c.info})` : '';
-        return `<div class="check-item">
-            <span class="material-icons ${iconClass}">${icon}</span>
-            ${c.label}${extra}
+        return `<div class="check-item" onclick="this.classList.toggle('expanded')">
+            <div class="check-item-header">
+                <span class="material-icons ${iconClass}">${icon}</span>
+                ${c.label}${extra}
+                <span class="material-icons expand-icon">expand_more</span>
+            </div>
+            <div class="check-item-detail">${escHtml(c.desc)}</div>
         </div>`;
     }).join('');
+
+    // Score breakdown
+    if (data.score_breakdown) {
+        document.getElementById('scoreBreakdownSection').classList.remove('hidden');
+        const breakdownHtml = data.score_breakdown.map(b => {
+            const earned = b.points > 0;
+            const pct = b.max > 0 ? (b.points / b.max) * 100 : 0;
+            const barColor = earned ? 'var(--green)' : 'var(--bg-input)';
+            return `<div class="score-breakdown-item">
+                <span class="score-breakdown-points ${earned ? 'earned' : 'missed'}">${earned ? '+' : ' '}${b.points.toString().padStart(2, ' ')}</span>
+                <div class="score-breakdown-bar"><div class="score-breakdown-bar-fill" style="width: ${pct}%; background: ${earned ? 'var(--green)' : 'var(--red)'};"></div></div>
+                <span style="color: ${earned ? 'var(--text-primary)' : 'var(--text-muted)'};">${escHtml(b.check)}</span>
+            </div>`;
+        }).join('');
+
+        document.getElementById('scoreBreakdown').innerHTML = breakdownHtml +
+            `<div class="score-breakdown-total">
+                <span style="color: ${score >= 70 ? 'var(--green)' : score >= 40 ? 'var(--orange)' : 'var(--red)'};">= ${data.score}/100</span>
+            </div>`;
+    } else {
+        document.getElementById('scoreBreakdownSection').classList.add('hidden');
+    }
+
+    // Reset bounce test
+    document.getElementById('bounceTestResult').innerHTML = '';
+    document.getElementById('bounceTestBtn').disabled = false;
 
     // MX Records
     const mxBody = document.getElementById('mxTableBody');
     if (data.mx_records && data.mx_records.length > 0) {
         document.getElementById('mxSection').classList.remove('hidden');
         mxBody.innerHTML = data.mx_records.map(mx =>
-            `<tr><td>${mx.priority}</td><td>${mx.host}</td></tr>`
+            `<tr><td>${mx.priority}</td><td>${mx.host}</td><td style="color: var(--text-muted);">${mx.ip || '-'}</td></tr>`
         ).join('');
     } else {
         document.getElementById('mxSection').classList.add('hidden');
@@ -1091,6 +1271,52 @@ function copyResult() {
     const text = `Email: ${r.email}\nScore: ${r.score}/100\nGeldig: ${r.is_valid ? 'Ja' : 'Nee'}\nDomein: ${r.domain || '-'}\nMX: ${r.mx_valid ? 'Ja' : 'Nee'}\nSMTP: ${r.smtp_valid ? 'Ja' : 'Nee'}\nDisposable: ${r.is_disposable ? 'Ja' : 'Nee'}\nSPF: ${r.has_spf ? 'Ja' : 'Nee'}\nDMARC: ${r.has_dmarc ? 'Ja' : 'Nee'}`;
     navigator.clipboard.writeText(text);
     showToast('Resultaat gekopieerd naar klembord');
+}
+
+// ─── Bounce Test ──────────────────────────────────────────────────────────────
+
+async function sendBounceTest() {
+    if (!currentResult || !currentResult.email) return;
+
+    const btn = document.getElementById('bounceTestBtn');
+    const resultDiv = document.getElementById('bounceTestResult');
+    btn.disabled = true;
+    resultDiv.innerHTML = '<div style="display: flex; align-items: center; gap: 8px; margin-top: 0.75rem; color: var(--text-secondary);"><div class="spinner"></div>Test email wordt verstuurd...</div>';
+
+    try {
+        const resp = await fetch(API + '/api/verify-send', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ email: currentResult.email })
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+            resultDiv.innerHTML = `<div class="bounce-result success">
+                <span class="material-icons">check_circle</span>
+                <div>
+                    <strong>Verzonden!</strong> De test-email is succesvol afgeleverd bij ${escHtml(data.smtp_server || 'de mailserver')}.
+                </div>
+            </div>`;
+        } else {
+            const errorCode = data.error_code ? ` (SMTP ${data.error_code})` : '';
+            resultDiv.innerHTML = `<div class="bounce-result error">
+                <span class="material-icons">error</span>
+                <div>
+                    <strong>Bounce${errorCode}</strong><br>
+                    ${escHtml(data.error || 'Onbekende fout')}<br>
+                    <span style="font-size: 0.8rem; color: var(--text-muted);">Server: ${escHtml(data.smtp_server || 'onbekend')}</span>
+                </div>
+            </div>`;
+        }
+    } catch(e) {
+        resultDiv.innerHTML = `<div class="bounce-result warning">
+            <span class="material-icons">warning</span>
+            <div>Verbindingsfout: ${escHtml(e.message)}</div>
+        </div>`;
+    } finally {
+        btn.disabled = false;
+    }
 }
 
 // ─── Bulk Validation ─────────────────────────────────────────────────────────
